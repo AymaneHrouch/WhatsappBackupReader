@@ -13,6 +13,8 @@ You can use it from [HERE](https://whatsappbr.netlify.app/)
 
 You can also check this [DEMONSTRATION VIDEO](https://www.youtube.com/watch?v=bcFvHOYVUHk) on Youtube.
 
-Please note that this application is set to work with exports in English by default. That means that if the messages in your export are marked with timestamps in a different time format and the presence of files is marked by something different than "file attached", you need to set the date format and the equivalent of "file attached" in your language by using the button located at the footer
+The default settings recognize timestamps such as `03/02/19, 2:31 AM - Alice: Hello` and `[03-02-2019 14:31:38] Alice: Hello`. The bracketed format does not need a dash before the sender.
+
+For other formats, use the link in the footer before choosing your file. Enter only the timestamp format, for example `DD/MM/YYYY, HH:mm:ss` for `[03/02/2019, 14:31:38]`. Use `ss` for seconds and omit `aa` if your export uses a 24-hour clock. If your export uses another phrase for "file attached", enter it in the second prompt.
 
 Hope you like it!
