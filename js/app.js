@@ -3,7 +3,7 @@ const input = document.getElementById("input");
 const zipInput = document.getElementById("zipInput");
 const downloadLink = document.getElementById("download-link");
 input.addEventListener("change", handleChange);
-zipInput.addEventListener("change", handleZipFile);
+if (zipInput) zipInput.addEventListener("change", handleZipFile);
 let allow = true;
 var inputFileName;
 
@@ -36,7 +36,8 @@ const updateDownloadLink = (url, downloadFileName) => {
 
 /* -------------------------------------------------- CONSTANTS & GLOBAL VARS HANDLING -------------------------------------------------- */
 
-let dateFormat = "DD/MM/YY, HH:mm aa";
+const defaultDateFormat = "DD/MM/YY, HH:mm aa";
+let dateFormat = defaultDateFormat;
 let fileAttachedString = "file attached";
 
 // Function to help users set custom dateFormat and fileAttachedString for non-English exports
@@ -52,13 +53,15 @@ YY - Last two digits of a year (00 - 99)
 YYYY - Full year/Four digits (1000 - 9999) 
 HH - Hours in both 12-hour or 24-hour format (00-23)
 mm - Minutes (00-59)
+ss - Seconds (00-59)
 AA - Ante meridiem and Post meridiem (AM or PM)
 aa - Same as AA, but works if the "AM" or " PM" strings (space before them including) are missing too
 
 (Eg. for French the date format is: DD/MM/YYYY à HH:mm aa)
+For [03-02-2019 02:31:38] use DD-MM-YYYY HH:mm:ss.
 Do you need placeholders for different values? Submit an issue.`,
     dateFormat
-  );
+  ) || dateFormat;
 
   fileAttachedString = prompt(
     `
@@ -74,7 +77,7 @@ You need to copy the version occuring in your export into the field below
 (Eg. For French it is "fichier joint")
 `,
     fileAttachedString
-  );
+  ) || fileAttachedString;
 };
 
 /* Generate date of parsing*/
@@ -147,68 +150,50 @@ All rights reserved to <a href="http://aymane.hrouch.me" target="_blank">Aymane 
 </body>
 </html>`;
 
-// Process the date format into a regex
+// Strip optional outer brackets, then treat punctuation in the format literally.
+const datePattern = (format) =>
+  format
+    .trim()
+    .replace(/^\[(.*)\]$/, "$1")
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replaceAll(/ ?aa/g, "(?:\\s?[AP]M)?")
+    .replaceAll("AA", "[AP]M")
+    .replaceAll(/mm|ss|HH|DD|MM/g, "\\d{1,2}")
+    .replaceAll("YYYY", "\\d{4}")
+    .replaceAll("YY", "\\d{2}")
+    .replaceAll(" ", "\\s");
+
 const getRegex = () => {
-  regexString = dateFormat
-    .replaceAll(" ", "\\s")
-    .replaceAll("/", "\\/")
-    .replaceAll("\\saa", "\\s?[PA]?[M]?")
-    .replaceAll("aa", " [PA]?[M]?")
-    .replaceAll("AA", "[PA][M]")
-    .replaceAll(/mm|HH|DD|MM/g, "\\d{1,2}")
-    .replaceAll("YYYY", "[1-9][0-9][0-9][0-9]")
-    .replaceAll("YY", "[1-9][0-9]");
-  // Regex to detect the beginning of a line because of the pattern dd/mm/yy, hh:mm - Username: message here (for English)
-  return new RegExp(`(?:[\\r\\n]*)(?=^${regexString}\\s-\\s)`, "m");
+  const formats = dateFormat === defaultDateFormat
+    ? [dateFormat, "DD-MM-YYYY HH:mm:ss", "DD/MM/YYYY, HH:mm:ss"]
+    : [dateFormat];
+  const timestamp = formats.map(datePattern).join("|");
+  // A closing bracket can take the place of the usual " - " separator.
+  return new RegExp(`^[\\u200E\\u200F\\uFEFF]*(?:\\[(${timestamp})\\]\\s+(?:-\\s+)?|(${timestamp})\\s+-\\s+)`);
 };
 
 /* --------------------------------------------------  GET COMPONENTS -------------------------------------------------- */
 
-const getDates = (contents) => {
-  const lines = contents.slice(0);
-  const arr = [];
-
-  for (i = 0; i < lines.length; i++) {
-    lines[i] = lines[i].split("-");
-  }
-  for (i = 0; i < lines.length; i++) {
-    arr[i] = lines[i][0];
-  }
-  return arr;
-};
-
-const getMessages = (contents) => {
-  const lines = contents.slice(0);
-  const arr = [];
-
-  for (i = 0; i < lines.length; i++) {
-    lines[i] = lines[i].split(": ");
-    arr[i] = anchorme({
-      input: lines[i][1],
-      options: { attributes: { target: "_blank" } },
-    });
-  }
-  return arr;
-};
-
-const getUsernames = (contents) => {
-  const lines = contents.slice(0);
-  var arr = [];
-
-  for (i = 0; i < lines.length; i++) {
-    lines[i] = lines[i].split(": ");
-  }
-
-  for (i = 0; i < lines.length; i++) {
-    for (j = 0; j < lines[i].length; j++) {
-      lines[i][j] = lines[i][j].split("- ");
+const parseMessages = (contents) => {
+  const header = getRegex();
+  const messages = [];
+  for (const line of contents.split(/[\r\n]+/)) {
+    if (!line) continue;
+    const match = line.match(header);
+    if (!match && messages.length) {
+      messages[messages.length - 1].text += `<br>${line}`;
+      continue;
     }
-  }
 
-  for (i = 0; i < lines.length; i++) {
-    arr[i] = lines[i][0][1];
+    const date = match ? match[1] || match[2] : "";
+    const rest = match ? line.slice(match[0].length) : line;
+    const separator = rest.indexOf(": ");
+    // System notices have no sender. Keep them in the heading as before.
+    const username = separator === -1 ? rest : rest.slice(0, separator);
+    const text = separator === -1 ? "" : rest.slice(separator + 2);
+    messages.push({ date, username, text });
   }
-  return arr;
+  return messages;
 };
 
 /* Function to check if the message contain any file or not, if yes return the file extension (or true, if the file doesn't have one), else return null */
@@ -363,37 +348,25 @@ const getBody = (message) => {
 /* --------------------------------------------------  JOIN ALL COMPONENTS -------------------------------------------------- */
 /* ---------------- Our main function where we process the file content and return the output of index.html ---------------- */
 const convertFile = (contents) => {
-  const regex = getRegex();
-
-  /* Split text file using the appropriate regExp */
-  const splitted = contents
-    .split(regex)
-    .filter(Boolean)
-    .map((text) => text.replace(/[\r\n]+/g, "<br>"));
-
-  const dates = getDates(splitted);
-  const messages = getMessages(splitted);
-  const usernames = getUsernames(splitted);
+  const messages = parseMessages(contents);
   const html = [htmlHeader];
 
-  /* 
-    An array of unique usernames, it should contain just two usernames and maybe something like 
-    'Messages .... Tap for more info.
-    our goal here is to extract one valid username and give it the class 'darker'
-    so we could give it a different stylig
-  */
-  let uniqueUsernames = [...new Set(usernames)];
-  var userOne = uniqueUsernames[uniqueUsernames.length - 1]; // the user that will take the classe 'darker'
-  for (let i = 0; i < dates.length; i++) {
-    let classe = "";
-    if (usernames[i] == userOne) classe = "darker";
-    let body = getBody(messages[i]);
+  // Keep the last distinct sender in the darker message style.
+  const uniqueUsernames = [...new Set(messages.map(({ username }) => username))];
+  const userOne = uniqueUsernames[uniqueUsernames.length - 1];
+  for (const { date, username, text } of messages) {
+    const classe = username === userOne ? "darker" : "";
+    const message = anchorme({
+      input: text,
+      options: { attributes: { target: "_blank" } },
+    });
+    const body = getBody(message);
 
     html.push(`
         <div class="container ${classe}">
-          <div class="username">${usernames[i]}</div> 
+          <div class="username">${username}</div>
           ${body}
-          <div class="date">${dates[i]}</div>
+          <div class="date">${date}</div>
         </div>`);
   }
 
